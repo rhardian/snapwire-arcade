@@ -1,138 +1,126 @@
-// Voltaic Foundry switchboard arena baker: riveted steel floor, copper conduits, corner Tesla pylons, brass rails.
+// Sunlit Clockwork Drafting Workshop arena baker: warm sandstone-linen deck, brass gears, compass dial, mahogany rails.
 
 import { ARENA, CANVAS, PALETTE } from '../config.js';
 
-function drawBolt(ctx, x, y, r = 2.6) {
-  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = '#050912'; ctx.fill();
-  ctx.beginPath(); ctx.arc(x - r * 0.28, y - r * 0.28, r * 0.45, 0, Math.PI * 2); ctx.fillStyle = '#f8dea0'; ctx.fill();
+const arc = (ctx, x, y, r, fill, lw, stroke) => {
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (lw) { ctx.lineWidth = lw; ctx.strokeStyle = stroke; ctx.stroke(); }
+};
+
+function drawBolt(ctx, x, y, r = 3.2) {
+  arc(ctx, x, y, r, PALETTE.ink);
+  arc(ctx, x, y, r * 0.68, '#e8b44c');
+  arc(ctx, x - r * 0.22, y - r * 0.22, r * 0.28, '#fff5cc');
 }
 
-function drawCornerTeslaCoil(ctx, cx, cy) {
-  ctx.save();
-  ctx.translate(cx, cy);
+function drawGear(ctx, cx, cy, rOut, rIn, teeth, fill, stroke = PALETTE.ink) {
   ctx.beginPath();
-  for (let i = 0; i < 8; i += 1) {
-    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-    if (i === 0) ctx.moveTo(Math.cos(a) * 32, Math.sin(a) * 32);
-    else ctx.lineTo(Math.cos(a) * 32, Math.sin(a) * 32);
+  for (let i = 0; i < teeth * 2; i += 1) {
+    const a = (i / (teeth * 2)) * Math.PI * 2;
+    const r = i % 2 === 0 ? rOut : rIn;
+    if (i === 0) ctx.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+    else ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
   }
   ctx.closePath();
-  ctx.fillStyle = '#0b1324'; ctx.fill();
-  ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(224,162,62,0.55)'; ctx.stroke();
+  ctx.fillStyle = fill; ctx.fill();
+  ctx.lineWidth = 2.4; ctx.strokeStyle = stroke; ctx.stroke();
+}
 
-  for (const [rad, col] of [[22, '#9a5b22'], [15, '#e0a23e'], [8, '#ffe082']]) {
-    ctx.beginPath(); ctx.arc(0, 0, rad, 0, Math.PI * 2);
-    ctx.strokeStyle = col; ctx.lineWidth = 2.4; ctx.stroke();
-  }
-  ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fillStyle = '#9cfcff'; ctx.fill();
+function drawCornerTurbine(ctx, cx, cy) {
+  ctx.save(); ctx.translate(cx, cy);
+  arc(ctx, 0, 0, 38, '#3b2b1e', 3, PALETTE.ink);
+  drawGear(ctx, 0, 0, 31, 24, 12, '#d89b34');
+  arc(ctx, 0, 0, 17, '#241a13', 2.4, '#ffdf85');
+  const g = ctx.createRadialGradient(-3, -3, 1, 0, 0, 11);
+  g.addColorStop(0, '#ffffff'); g.addColorStop(0.5, '#3ef5d4'); g.addColorStop(1, '#007a68');
+  arc(ctx, 0, 0, 10, g, 2, PALETTE.ink);
   ctx.restore();
 }
 
 export function bakeArenaFloorTexture(scene) {
   if (scene.textures.exists('arena-floor')) return;
-  const canvas = document.createElement('canvas');
-  canvas.width = CANVAS.width;
-  canvas.height = CANVAS.height;
-  const ctx = canvas.getContext('2d');
+  const c = document.createElement('canvas'); c.width = CANVAS.width; c.height = CANVAS.height;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#231812'; ctx.fillRect(0, 0, CANVAS.width, CANVAS.height);
 
-  ctx.fillStyle = '#08101f';
-  ctx.fillRect(0, 0, CANVAS.width, CANVAS.height);
+  ctx.save(); ctx.beginPath(); ctx.rect(ARENA.left, ARENA.top, ARENA.width, ARENA.height); ctx.clip();
 
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(ARENA.left, ARENA.top, ARENA.width, ARENA.height);
-  ctx.clip();
+  const sun = ctx.createRadialGradient(ARENA.centerX - 80, ARENA.centerY - 60, 40, ARENA.centerX, ARENA.centerY, 760);
+  sun.addColorStop(0, '#f4ebd4'); sun.addColorStop(0.58, '#e6d7b7'); sun.addColorStop(1, '#ceb992');
+  ctx.fillStyle = sun; ctx.fillRect(ARENA.left, ARENA.top, ARENA.width, ARENA.height);
 
-  const spot = ctx.createRadialGradient(ARENA.centerX, ARENA.centerY, 45, ARENA.centerX, ARENA.centerY, 740);
-  spot.addColorStop(0, '#1b3054'); spot.addColorStop(0.55, '#111f3a'); spot.addColorStop(1, '#091122');
-  ctx.fillStyle = spot;
-  ctx.fillRect(ARENA.left, ARENA.top, ARENA.width, ARENA.height);
-
-  const tileW = 102;
-  const tileH = 90;
-  for (let gx = ARENA.left; gx < ARENA.right; gx += tileW) {
-    for (let gy = ARENA.top; gy < ARENA.bottom; gy += tileH) {
-      const even = (Math.floor((gx - ARENA.left) / tileW) + Math.floor((gy - ARENA.top) / tileH)) % 2 === 0;
-      ctx.fillStyle = even ? 'rgba(165,200,255,0.036)' : 'rgba(5,10,20,0.16)';
-      ctx.fillRect(gx + 2, gy + 2, tileW - 4, tileH - 4);
-      ctx.strokeStyle = 'rgba(138,178,236,0.09)'; ctx.lineWidth = 1;
-      ctx.strokeRect(gx + 1.5, gy + 1.5, tileW - 3, tileH - 3);
-      ctx.fillStyle = 'rgba(224,162,62,0.18)';
-      ctx.fillRect(gx + 6, gy + 6, 2.5, 2.5);
+  for (let gx = ARENA.left; gx < ARENA.right; gx += 102) {
+    for (let gy = ARENA.top; gy < ARENA.bottom; gy += 95) {
+      const even = (Math.floor((gx - ARENA.left) / 102) + Math.floor((gy - ARENA.top) / 95)) % 2 === 0;
+      ctx.fillStyle = even ? 'rgba(255,251,240,0.24)' : 'rgba(130,96,56,0.065)';
+      ctx.fillRect(gx + 2, gy + 2, 98, 91);
+      ctx.strokeStyle = 'rgba(72,48,24,0.11)'; ctx.lineWidth = 1.2; ctx.strokeRect(gx + 1, gy + 1, 100, 93);
+      arc(ctx, gx + 7, gy + 7, 1.8, 'rgba(122,78,22,0.28)');
     }
   }
 
-  const coils = [
-    [ARENA.left + 44, ARENA.top + 44], [ARENA.right - 44, ARENA.top + 44],
-    [ARENA.left + 44, ARENA.bottom - 44], [ARENA.right - 44, ARENA.bottom - 44],
-  ];
-  for (const [cx, cy] of coils) {
-    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(ARENA.centerX, ARENA.centerY);
-    ctx.lineWidth = 12; ctx.strokeStyle = 'rgba(7,13,26,0.55)'; ctx.stroke();
-    ctx.lineWidth = 2.4; ctx.strokeStyle = 'rgba(217,107,56,0.28)'; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,250,232,0.18)';
+  for (const [x0, w0] of [[ARENA.left + 80, 150], [ARENA.left + 380, 110], [ARENA.left + 720, 175]]) {
+    ctx.beginPath(); ctx.moveTo(x0, ARENA.top); ctx.lineTo(x0 + w0, ARENA.top);
+    ctx.lineTo(x0 + w0 - 210, ARENA.bottom); ctx.lineTo(x0 - 210, ARENA.bottom); ctx.closePath(); ctx.fill();
   }
 
-  ctx.strokeStyle = 'rgba(224,162,62,0.15)'; ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(ARENA.left, ARENA.centerY); ctx.lineTo(ARENA.right, ARENA.centerY);
-  ctx.moveTo(ARENA.centerX, ARENA.top); ctx.lineTo(ARENA.centerX, ARENA.bottom);
-  ctx.stroke();
+  const coils = [[ARENA.left + 52, ARENA.top + 52], [ARENA.right - 52, ARENA.top + 52], [ARENA.left + 52, ARENA.bottom - 52], [ARENA.right - 52, ARENA.bottom - 52]];
+  for (const [cx, cy] of coils) {
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(ARENA.centerX, ARENA.centerY);
+    for (const [lw, col] of [[14, 'rgba(64,42,22,0.16)'], [4, 'rgba(196,110,36,0.34)'], [1.2, 'rgba(255,236,175,0.45)']]) {
+      ctx.lineWidth = lw; ctx.strokeStyle = col; ctx.stroke();
+    }
+  }
 
-  ctx.beginPath(); ctx.arc(ARENA.centerX, ARENA.centerY, 198, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(10,19,36,0.34)'; ctx.fill();
-  ctx.strokeStyle = 'rgba(224,162,62,0.28)'; ctx.lineWidth = 2.4; ctx.stroke();
+  ctx.strokeStyle = 'rgba(72,48,24,0.16)'; ctx.lineWidth = 1.8;
+  ctx.beginPath(); ctx.moveTo(ARENA.left, ARENA.centerY); ctx.lineTo(ARENA.right, ARENA.centerY);
+  ctx.moveTo(ARENA.centerX, ARENA.top); ctx.lineTo(ARENA.centerX, ARENA.bottom); ctx.stroke();
 
-  for (const rad of [86, 198, 326, 465]) {
-    ctx.beginPath(); ctx.arc(ARENA.centerX, ARENA.centerY, rad, 0, Math.PI * 2);
-    ctx.lineWidth = rad === 198 ? 2.2 : 1.3;
-    ctx.strokeStyle = rad === 198 ? 'rgba(255,224,130,0.25)' : 'rgba(224,162,62,0.16)';
-    ctx.stroke();
+  arc(ctx, ARENA.centerX, ARENA.centerY, 206, 'rgba(186,154,102,0.18)', 3, 'rgba(116,76,26,0.42)');
+  for (const [rad, lw, col] of [[92, 1.8, 'rgba(116,76,26,0.28)'], [194, 1.5, 'rgba(116,76,26,0.34)'], [330, 1.4, 'rgba(116,76,26,0.18)'], [470, 1.2, 'rgba(116,76,26,0.13)']]) {
+    arc(ctx, ARENA.centerX, ARENA.centerY, rad, null, lw, col);
   }
 
   for (let i = 0; i < 60; i += 1) {
-    const a = (i / 60) * Math.PI * 2;
-    const maj = i % 5 === 0;
-    const r0 = maj ? 184 : 191;
+    const a = (i / 60) * Math.PI * 2; const maj = i % 5 === 0; const r0 = maj ? 186 : 194;
     ctx.beginPath();
     ctx.moveTo(ARENA.centerX + Math.cos(a) * r0, ARENA.centerY + Math.sin(a) * r0);
-    ctx.lineTo(ARENA.centerX + Math.cos(a) * 204, ARENA.centerY + Math.sin(a) * 204);
-    ctx.lineWidth = maj ? 2.2 : 1;
-    ctx.strokeStyle = maj ? 'rgba(255,224,130,0.32)' : 'rgba(224,162,62,0.16)';
-    ctx.stroke();
+    ctx.lineTo(ARENA.centerX + Math.cos(a) * 206, ARENA.centerY + Math.sin(a) * 206);
+    ctx.lineWidth = maj ? 2.6 : 1.2; ctx.strokeStyle = maj ? 'rgba(92,58,20,0.48)' : 'rgba(92,58,20,0.22)'; ctx.stroke();
   }
 
-  ctx.beginPath(); ctx.arc(ARENA.centerX, ARENA.centerY, 40, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(9,16,30,0.72)'; ctx.fill();
-  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(224,162,62,0.38)'; ctx.stroke();
+  drawGear(ctx, ARENA.centerX, ARENA.centerY, 44, 38, 16, 'rgba(206,152,62,0.24)', 'rgba(92,58,20,0.36)');
+  arc(ctx, ARENA.centerX, ARENA.centerY, 22, 'rgba(244,235,212,0.72)', 2, 'rgba(92,58,20,0.42)');
 
-  ctx.fillStyle = 'rgba(224,162,62,0.14)';
-  for (let sx = ARENA.left + 96; sx < ARENA.right - 96; sx += 26) {
-    ctx.fillRect(sx, ARENA.top + 3, 12, 4);
-    ctx.fillRect(sx, ARENA.bottom - 7, 12, 4);
+  ctx.fillStyle = 'rgba(168,74,24,0.24)';
+  for (let sx = ARENA.left + 104; sx < ARENA.right - 104; sx += 28) {
+    ctx.fillRect(sx, ARENA.top + 4, 14, 5); ctx.fillRect(sx, ARENA.bottom - 9, 14, 5);
   }
-  for (const [cx, cy] of coils) drawCornerTeslaCoil(ctx, cx, cy);
+  for (const [cx, cy] of coils) drawCornerTurbine(ctx, cx, cy);
 
-  const vig = ctx.createRadialGradient(ARENA.centerX, ARENA.centerY, 340, ARENA.centerX, ARENA.centerY, 710);
-  vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(3,6,14,0.56)');
-  ctx.fillStyle = vig;
-  ctx.fillRect(ARENA.left, ARENA.top, ARENA.width, ARENA.height);
+  const sTop = ctx.createLinearGradient(0, ARENA.top, 0, ARENA.top + 22);
+  sTop.addColorStop(0, 'rgba(34,20,10,0.34)'); sTop.addColorStop(1, 'rgba(34,20,10,0)');
+  ctx.fillStyle = sTop; ctx.fillRect(ARENA.left, ARENA.top, ARENA.width, 22);
+  const sBot = ctx.createLinearGradient(0, ARENA.bottom - 20, 0, ARENA.bottom);
+  sBot.addColorStop(0, 'rgba(34,20,10,0)'); sBot.addColorStop(1, 'rgba(34,20,10,0.28)');
+  ctx.fillStyle = sBot; ctx.fillRect(ARENA.left, ARENA.bottom - 20, ARENA.width, 20);
   ctx.restore();
 
-  ctx.strokeStyle = '#3b2810'; ctx.lineWidth = 9;
-  ctx.strokeRect(ARENA.left - 3, ARENA.top - 3, ARENA.width + 6, ARENA.height + 6);
-  ctx.strokeStyle = PALETTE.brass; ctx.lineWidth = 2.8;
-  ctx.strokeRect(ARENA.left, ARENA.top, ARENA.width, ARENA.height);
+  for (const [lw, col, pad] of [[10, PALETTE.ink, 3], [4, '#d4922a', 1], [1.2, '#fff0b8', -1]]) {
+    ctx.strokeStyle = col; ctx.lineWidth = lw;
+    ctx.strokeRect(ARENA.left - pad, ARENA.top - pad, ARENA.width + pad * 2, ARENA.height + pad * 2);
+  }
 
   for (const [cx, cy, dx, dy] of [[ARENA.left, ARENA.top, 1, 1], [ARENA.right, ARENA.top, -1, 1], [ARENA.left, ARENA.bottom, 1, -1], [ARENA.right, ARENA.bottom, -1, -1]]) {
     ctx.beginPath();
-    ctx.moveTo(cx - dx * 5, cy - dy * 5); ctx.lineTo(cx + dx * 32, cy - dy * 5);
-    ctx.lineTo(cx + dx * 22, cy + dy * 7); ctx.lineTo(cx + dx * 7, cy + dy * 7);
-    ctx.lineTo(cx + dx * 7, cy + dy * 22); ctx.lineTo(cx - dx * 5, cy + dy * 32);
-    ctx.closePath();
-    ctx.fillStyle = PALETTE.brassBright; ctx.fill();
-    ctx.lineWidth = 2.2; ctx.strokeStyle = '#050912'; ctx.stroke();
-    drawBolt(ctx, cx + dx * 2, cy + dy * 2, 2.8);
+    ctx.moveTo(cx - dx * 6, cy - dy * 6); ctx.lineTo(cx + dx * 38, cy - dy * 6);
+    ctx.lineTo(cx + dx * 26, cy + dy * 8); ctx.lineTo(cx + dx * 8, cy + dy * 8);
+    ctx.lineTo(cx + dx * 8, cy + dy * 26); ctx.lineTo(cx - dx * 6, cy + dy * 38); ctx.closePath();
+    ctx.fillStyle = '#e5a93c'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = PALETTE.ink; ctx.stroke();
+    drawBolt(ctx, cx + dx * 3, cy + dy * 3, 3.4);
   }
 
-  scene.textures.addCanvas('arena-floor', canvas);
+  scene.textures.addCanvas('arena-floor', c);
 }

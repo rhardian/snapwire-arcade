@@ -3,62 +3,31 @@
 import { PLAYER_CFG, WIRE_CFG } from '../config.js';
 
 export function chargeOverdrive(wire, amount, modeId = 'arcade') {
-  const mult = modeId === 'overdrive' ? 2.0 : 1.0;
-  wire.overdriveCharge = Math.min(WIRE_CFG.overdriveMax, wire.overdriveCharge + amount * mult);
+  wire.overdriveCharge = Math.min(WIRE_CFG.overdriveMax, wire.overdriveCharge + amount * (modeId === 'overdrive' ? 2 : 1));
   wire.overdriveReady = wire.overdriveCharge >= WIRE_CFG.overdriveMax;
 }
 
-export function isPointBlankKill(player, enemy) {
-  return Math.hypot(player.x - enemy.x, player.y - enemy.y) <= PLAYER_CFG.pointBlankRadius;
-}
+export const isPointBlankKill = (p, e) => Math.hypot(p.x - e.x, p.y - e.y) <= PLAYER_CFG.pointBlankRadius;
 
-export function evaluateCloseCallGraze(player, enemy) {
-  if (player.invuln > 0 || enemy.grazeCooldown > 0 || enemy.spawnTimer > 0) return false;
-  const dist = Math.hypot(player.x - enemy.x, player.y - enemy.y);
-  const lethal = enemy.radius + PLAYER_CFG.hitboxRadius;
-  const graze = enemy.radius + PLAYER_CFG.grazeRadius;
-  return dist > lethal && dist <= graze;
+export function evaluateCloseCallGraze(p, e) {
+  if (p.invuln > 0 || e.grazeCooldown > 0 || e.spawnTimer > 0) return false;
+  const d = Math.hypot(p.x - e.x, p.y - e.y);
+  return d > e.radius + PLAYER_CFG.hitboxRadius && d <= e.radius + PLAYER_CFG.grazeRadius;
 }
 
 export function computeNearestThreatTelemetry(state) {
   const p = state.player;
-  let urgentBeam = null;
-  let nearestEnemy = null;
-  let nearestDist = Infinity;
-
+  let urgentBeam = null; let nearest = null; let minD = Infinity;
   for (const e of state.enemies) {
     if (e.spawnTimer > 0) continue;
-    const dist = Math.hypot(e.x - p.x, e.y - p.y);
-    if (dist < nearestDist) {
-      nearestDist = dist;
-      nearestEnemy = e;
-    }
-    if ((e.beamState === 'telegraph' || e.beamState === 'fire') && (!urgentBeam || e.beamTimer < urgentBeam.beamTimer)) {
-      urgentBeam = e;
-    }
+    const d = Math.hypot(e.x - p.x, e.y - p.y);
+    if (d < minD) { minD = d; nearest = e; }
+    if ((e.beamState === 'telegraph' || e.beamState === 'fire') && (!urgentBeam || e.beamTimer < urgentBeam.beamTimer)) urgentBeam = e;
   }
-
   if (urgentBeam) {
-    const phaseText = urgentBeam.beamState === 'fire'
-      ? `FIRING (${urgentBeam.beamTimer.toFixed(2)}s)`
-      : `BEAM IN ${urgentBeam.beamTimer.toFixed(2)}s`;
-    return {
-      headline: `${urgentBeam.label} · ${phaseText}`,
-      urgent: true,
-      distancePx: Math.round(nearestDist),
-    };
+    const phase = urgentBeam.beamState === 'fire' ? `FIRING (${urgentBeam.beamTimer.toFixed(2)}s)` : `BEAM IN ${urgentBeam.beamTimer.toFixed(2)}s`;
+    return { headline: `${urgentBeam.label} · ${phase}`, urgent: true, distancePx: Math.round(minD) };
   }
-  if (nearestEnemy) {
-    const extra = nearestEnemy.kind === 'cutter' ? ' (WIRE CUTTER!)' : '';
-    return {
-      headline: `${nearestEnemy.label} · ${Math.round(nearestDist)} px${extra}`,
-      urgent: nearestDist < 155,
-      distancePx: Math.round(nearestDist),
-    };
-  }
-  return {
-    headline: 'SECTOR CLEAR · PREPARING NEXT WAVE',
-    urgent: false,
-    distancePx: 999,
-  };
+  if (nearest) return { headline: `${nearest.label} · ${Math.round(minD)} px${nearest.kind === 'cutter' ? ' (WIRE CUTTER!)' : ''}`, urgent: minD < 155, distancePx: Math.round(minD) };
+  return { headline: 'SECTOR CLEAR', urgent: false, distancePx: 999 };
 }

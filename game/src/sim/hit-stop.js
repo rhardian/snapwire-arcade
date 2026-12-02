@@ -1,36 +1,19 @@
-// Impact freeze-frame hit-stop, directional micro-shake, and live feel telemetry tracker.
+// Impact freeze-frame hit-stop and directional camera micro-shake state.
 
-export function createHitStopState() {
-  return {
-    remaining: 0,
-    lastFreezeFrames: 0,
-    shakeTime: 0,
-    shakeMagnitude: 0,
-    lastEventNote: '0f SAME-FRAME INPUT · READY TO PIN',
-  };
+export const createHitStopState = () => ({ remaining: 0, lastFreezeFrames: 0, shakeTime: 0, shakeMagnitude: 0, lastEventNote: 'READY' });
+
+export function applyHitStop(hs, seconds, note = '') {
+  if (seconds > hs.remaining) { hs.remaining = seconds; hs.lastFreezeFrames = Math.max(1, Math.round(seconds * 60)); }
+  if (note) hs.lastEventNote = note;
 }
 
-export function applyHitStop(hitStop, seconds, note = '') {
-  if (seconds > hitStop.remaining) {
-    hitStop.remaining = seconds;
-    hitStop.lastFreezeFrames = Math.max(1, Math.round(seconds * 60));
-  }
-  if (note) hitStop.lastEventNote = note;
+export function applyCameraShake(hs, mag, dur) {
+  hs.shakeMagnitude = Math.max(hs.shakeMagnitude, mag);
+  hs.shakeTime = Math.max(hs.shakeTime, dur);
 }
 
-export function applyCameraShake(hitStop, magnitude, duration) {
-  hitStop.shakeMagnitude = Math.max(hitStop.shakeMagnitude, magnitude);
-  hitStop.shakeTime = Math.max(hitStop.shakeTime, duration);
-}
-
-export function stepHitStop(hitStop, dt) {
-  if (hitStop.shakeTime > 0) {
-    hitStop.shakeTime = Math.max(0, hitStop.shakeTime - dt);
-    if (hitStop.shakeTime === 0) hitStop.shakeMagnitude = 0;
-  }
-  if (hitStop.remaining > 0) {
-    hitStop.remaining = Math.max(0, hitStop.remaining - dt);
-    return true;
-  }
+export function stepHitStop(hs, dt) {
+  if (hs.shakeTime > 0) { hs.shakeTime = Math.max(0, hs.shakeTime - dt); if (hs.shakeTime === 0) hs.shakeMagnitude = 0; }
+  if (hs.remaining > 0) { hs.remaining = Math.max(0, hs.remaining - dt); return true; }
   return false;
 }
