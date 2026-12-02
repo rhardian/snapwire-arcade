@@ -1,8 +1,8 @@
 // SNAPWIRE arcade game entry packager (Node 22, standard library only).
 // Copies the static offline game/ bundle and screenshots/ into /output (or MAKEFUN_OUTPUT_DIR)
-// and emits a deterministic /output/dossier.json via vendor/makefun-game.ts.
+// with world-readable modes (never touching /output itself) and emits /output/dossier.json.
 
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
@@ -18,34 +18,32 @@ const GATE_CAPS: DossierCaps = {
   game_path_max_bytes: 1000,
 };
 
-function ensureReadableTree(targetDir: string): void {
-  if (process.platform === 'win32') return;
-  const stack = [targetDir];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    const stat = lstatSync(current);
-    if (stat.isDirectory()) {
-      chmodSync(current, 0o755);
-      for (const entry of readdirSync(current, { withFileTypes: true })) {
-        stack.push(join(current, entry.name));
-      }
-    } else if (stat.isFile()) {
-      chmodSync(current, 0o644);
+function copyTreeReadable(srcDir: string, destDir: string): void {
+  mkdirSync(destDir, { recursive: true, mode: 0o755 });
+  const entries = readdirSync(srcDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) continue;
+    const srcPath = join(srcDir, entry.name);
+    const destPath = join(destDir, entry.name);
+    if (entry.isDirectory()) {
+      copyTreeReadable(srcPath, destPath);
+    } else if (entry.isFile()) {
+      writeFileSync(destPath, readFileSync(srcPath), { mode: 0o644 });
     }
   }
 }
 
 function copyDeliverables(srcRoot: string, destRoot: string): void {
-  mkdirSync(destRoot, { recursive: true, mode: 0o755 });
-  const gameDest = join(destRoot, 'game');
-  const shotsDest = join(destRoot, 'screenshots');
-  cpSync(join(srcRoot, 'game'), gameDest, { recursive: true });
-  mkdirSync(shotsDest, { recursive: true, mode: 0o755 });
+  if (!existsSync(destRoot)) {
+    mkdirSync(destRoot, { recursive: true, mode: 0o755 });
+  }
+  copyTreeReadable(join(srcRoot, 'game'), join(destRoot, 'game'));
   const shotsSrc = join(srcRoot, 'screenshots');
   if (existsSync(shotsSrc)) {
-    cpSync(shotsSrc, shotsDest, { recursive: true });
+    copyTreeReadable(shotsSrc, join(destRoot, 'screenshots'));
+  } else {
+    mkdirSync(join(destRoot, 'screenshots'), { recursive: true, mode: 0o755 });
   }
-  ensureReadableTree(destRoot);
 }
 
 function main(): void {
@@ -54,7 +52,6 @@ function main(): void {
     const dossierBytes = buildDossier(OUTPUT_DIR, GATE_CAPS);
     const dossierPath = join(OUTPUT_DIR, 'dossier.json');
     writeFileSync(dossierPath, dossierBytes, { mode: 0o644 });
-    if (process.platform !== 'win32') chmodSync(dossierPath, 0o644);
   } catch (error) {
     if (error instanceof DossierError) {
       console.error(`SNAPWIRE packager refused (${error.limit ?? 'rule'}): ${error.message}`);
