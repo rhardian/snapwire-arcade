@@ -1,4 +1,4 @@
-// Deterministic Mulberry32 PRNG for reproducible waves, particles, and screenshot staging.
+// Deterministic Mulberry32 PRNG for reproducible wave choreographies, daily seeds, and ?shot= staging.
 
 export function createRng(seed = 1) {
   let state = (seed >>> 0) || 1;

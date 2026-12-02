@@ -1,26 +1,23 @@
-// SNAPWIRE Phaser 4.2.1 game bootstrap: WebGL/Canvas auto renderer, responsive FIT scaling, and scene orchestration.
+// SNAPWIRE Phaser 4.2.1 studio bootstrap: WebGL/Canvas auto, responsive FIT scaling, 4-scene orchestration.
 
 import { CANVAS } from './config.js';
 import { createArenaSceneClass } from './scenes/ArenaScene.js';
 import { createBootSceneClass } from './scenes/BootScene.js';
-import { createOverlaySceneClass } from './scenes/OverlayScene.js';
+import { createCabinetOverlaySceneClass } from './scenes/CabinetOverlayScene.js';
+import { createHudSceneClass } from './scenes/HudScene.js';
 
 function launchSnapwire() {
   const Phaser = window.Phaser;
   if (!Phaser) {
-    throw new Error('SNAPWIRE: Phaser 4 runtime failed to load from ./vendor/phaser.min.js');
+    throw new Error('SNAPWIRE: Phaser 4 runtime missing at ./vendor/phaser.min.js');
   }
-
-  const BootScene = createBootSceneClass();
-  const ArenaScene = createArenaSceneClass();
-  const OverlayScene = createOverlaySceneClass();
 
   const gameConfig = {
     type: Phaser.AUTO,
     parent: 'stage-mount',
     width: CANVAS.width,
     height: CANVAS.height,
-    backgroundColor: '#060c18',
+    backgroundColor: '#08101f',
     antialias: true,
     roundPixels: false,
     render: {
@@ -33,7 +30,12 @@ function launchSnapwire() {
       width: CANVAS.width,
       height: CANVAS.height,
     },
-    scene: [BootScene, ArenaScene, OverlayScene],
+    scene: [
+      createBootSceneClass(),
+      createArenaSceneClass(),
+      createHudSceneClass(),
+      createCabinetOverlaySceneClass(),
+    ],
   };
 
   window.__SNAPWIRE_GAME__ = new Phaser.Game(gameConfig);

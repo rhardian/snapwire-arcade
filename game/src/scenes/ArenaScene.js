@@ -1,9 +1,22 @@
-// Phaser 4 ArenaScene: WebGL sprite pooling, articulated animations, additive glow, telegraphs, Snapwire plasma, and death highlight.
+// Phaser 4 ArenaScene: grounded drop shadows, 13 articulated enameled units, crimson telegraphs, Snapwire plasma, death trajectory.
 
 import { ARENA, CANVAS, PALETTE, PLAYER_CFG, SCREEN, SIM } from '../config.js';
-import { ENEMY_KIND } from '../sim/enemies.js';
-import { WIRE_STATE } from '../sim/wire.js';
-import { stepAttractAutopilot } from '../systems/shots.js';
+import { getBossBeamAngles } from '../sim/boss-ai.js';
+import { ENEMY_KIND, isBossKind } from '../sim/enemy-roster.js';
+import { WIRE_STATE } from '../sim/snap-wire.js';
+import { stepAttractAutopilot } from '../systems/shot-director.js';
+
+const KEY_MAP = {
+  [ENEMY_KIND.DRIFTER]: 'enemy-drifter',
+  [ENEMY_KIND.CHASER]: 'enemy-chaser',
+  [ENEMY_KIND.SPLITTER]: 'enemy-splitter',
+  [ENEMY_KIND.AEGIS]: 'enemy-aegis',
+  [ENEMY_KIND.WEAVER]: 'enemy-weaver',
+  [ENEMY_KIND.MINE]: 'enemy-mine',
+  [ENEMY_KIND.HOPPER]: 'enemy-hopper',
+  [ENEMY_KIND.MORTAR]: 'enemy-mortar',
+  [ENEMY_KIND.MINI]: 'enemy-mini',
+};
 
 export function createArenaSceneClass() {
   const Phaser = window.Phaser;
@@ -15,88 +28,53 @@ export function createArenaSceneClass() {
       this.accumulator = 0;
       this.enemySprites = new Map();
       this.relaySprites = new Map();
+      this.shadowPool = [];
       this.shardPool = [];
       this.sparkPool = [];
       this.glowPool = [];
       this.popupPool = [];
+      this.beamTagPool = [];
       this.shotNotified = false;
     }
 
     create() {
       this.runtime = this.registry.get('runtime');
-
-      // Baked etched brass & cobalt-steel arena plate
       this.add.image(CANVAS.width * 0.5, CANVAS.height * 0.5, 'arena-floor').setDepth(0);
 
-      // Layered Phaser graphics objects for crisp vector telegraphs, plasma filaments, rings, and reticles
       this.telegraphGfx = this.add.graphics().setDepth(2);
       this.wireGfx = this.add.graphics().setDepth(3);
       this.fxGfx = this.add.graphics().setDepth(6);
       this.deathGfx = this.add.graphics().setDepth(9);
 
-      // Additive glow orb pool (player aura, pylon glow, tagged enemies, boss eye)
-      for (let i = 0; i < 36; i += 1) {
-        const orb = this.add.image(0, 0, 'glow-orb')
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(4)
-          .setVisible(false);
-        this.glowPool.push(orb);
-      }
+      for (let i = 0; i < 48; i += 1) this.shadowPool.push(this.add.image(0, 0, 'drop-shadow').setDepth(1.5).setVisible(false));
+      for (let i = 0; i < 42; i += 1) this.glowPool.push(this.add.image(0, 0, 'glow-orb').setBlendMode(Phaser.BlendModes.ADD).setDepth(4).setVisible(false));
+      for (let i = 0; i < 44; i += 1) this.shardPool.push(this.add.image(0, 0, 'flux-shard').setScale(0.56).setDepth(5).setVisible(false));
+      for (let i = 0; i < 180; i += 1) this.sparkPool.push(this.add.image(0, 0, 'spark-diamond').setBlendMode(Phaser.BlendModes.ADD).setDepth(6.2).setVisible(false));
 
-      // Shard sprite pool
-      for (let i = 0; i < 40; i += 1) {
-        const shard = this.add.image(0, 0, 'flux-shard').setScale(0.5).setDepth(5).setVisible(false);
-        this.shardPool.push(shard);
-      }
-
-      // Spark particle sprite pool (additive WebGL diamond sparks)
-      for (let i = 0; i < 160; i += 1) {
-        const spark = this.add.image(0, 0, 'spark-diamond')
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(6)
-          .setVisible(false);
-        this.sparkPool.push(spark);
-      }
-
-      // Floating score/graze text popup pool
       for (let i = 0; i < 24; i += 1) {
-        const txt = this.add.text(0, 0, '', {
-          fontFamily: '"Trebuchet MS", monospace',
-          fontSize: '20px',
-          fontStyle: '900',
-          color: '#fff5c2',
-          stroke: '#050912',
-          strokeThickness: 6,
-        }).setOrigin(0.5).setDepth(8).setVisible(false);
-        this.popupPool.push(txt);
+        this.popupPool.push(this.add.text(0, 0, '', {
+          fontFamily: '"Trebuchet MS", monospace', fontSize: '21px', fontStyle: '900',
+          color: '#fff7c8', stroke: '#050912', strokeThickness: 6,
+        }).setOrigin(0.5).setDepth(8).setVisible(false));
       }
 
-      // Pylon anchor articulated layers (rotating brass claws + octagonal core)
-      this.pylonClaws = this.add.image(0, 0, 'pylon-claws').setScale(0.6).setDepth(5).setVisible(false);
-      this.pylonBase = this.add.image(0, 0, 'pylon-base').setScale(0.58).setDepth(5.2).setVisible(false);
+      for (let i = 0; i < 8; i += 1) {
+        this.beamTagPool.push(this.add.text(0, 0, '', {
+          fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold',
+          color: '#ffffff', backgroundColor: '#8a0f2e', padding: { x: 6, y: 2 },
+        }).setOrigin(0.5).setDepth(7.4).setVisible(false));
+      }
 
-      // Player Striker craft sprite
-      this.playerSprite = this.add.image(ARENA.centerX, ARENA.centerY, 'striker-hull').setScale(0.6).setDepth(5.6);
+      this.pylonClaws = this.add.image(0, 0, 'pylon-claws').setScale(0.68).setDepth(5.2).setVisible(false);
+      this.pylonBase = this.add.image(0, 0, 'pylon-base').setScale(0.66).setDepth(5.4).setVisible(false);
+      this.playerSprite = this.add.image(ARENA.centerX, ARENA.centerY, 'striker-hull').setScale(0.68).setDepth(5.8);
 
-      // Diegetic Snapwire tag pill
       this.wireTagBg = this.add.graphics().setDepth(7.5);
-      this.wireTagText = this.add.text(0, 0, '', {
-        fontFamily: 'monospace',
-        fontSize: '13px',
-        fontStyle: 'bold',
-        color: '#fff5c2',
-      }).setOrigin(0.5).setDepth(7.6).setVisible(false);
+      this.wireTagText = this.add.text(0, 0, '', { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#fff7c8' }).setOrigin(0.5).setDepth(7.6).setVisible(false);
 
-      // Death-cause callout badge on frozen arena
       this.deathTagBg = this.add.graphics().setDepth(9.1);
-      this.deathTagText = this.add.text(0, 0, '', {
-        fontFamily: 'monospace',
-        fontSize: '13px',
-        fontStyle: 'bold',
-        color: '#ffffff',
-      }).setOrigin(0.5).setDepth(9.2).setVisible(false);
+      this.deathTagText = this.add.text(0, 0, '', { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5).setDepth(9.2).setVisible(false);
 
-      // Render immediately so ?shot= scenes appear crisp on frame 1
       this.syncVisuals();
       this.events.once('postrender', () => {
         if (this.runtime.shotName && !this.shotNotified) {
@@ -117,52 +95,31 @@ export function createArenaSceneClass() {
         return;
       }
 
-      const rawDelta = Math.min(SIM.maxDelta, Math.max(0, deltaMs / 1000));
-      this.accumulator += rawDelta;
+      this.accumulator += Math.min(SIM.maxDelta, Math.max(0, deltaMs / 1000));
       const frameInput = input.sampleFrame(world.state.player.x, world.state.player.y);
-      let consumedDiscrete = false;
+      let consumed = false;
 
       while (this.accumulator >= SIM.fixedStep) {
-        const stepInput = consumedDiscrete
-          ? {
-              ...frameInput,
-              castPressed: false,
-              snapPressed: false,
-              startPressed: false,
-              restartPressed: false,
-              pausePressed: false,
-              mutePressed: false,
-            }
+        const stepIn = consumed
+          ? { ...frameInput, castPressed: false, snapPressed: false, startPressed: false, restartPressed: false, pausePressed: false, mutePressed: false, modeIndex: -1 }
           : frameInput;
-        consumedDiscrete = true;
-
+        consumed = true;
         if (world.state.screen === SCREEN.TITLE) {
-          if (stepInput.startPressed) {
-            world.step(SIM.fixedStep, stepInput);
-          } else {
-            stepAttractAutopilot(world, SIM.fixedStep);
-            world.state.screen = SCREEN.TITLE;
-          }
+          if (stepIn.startPressed || stepIn.modeIndex >= 0) world.step(SIM.fixedStep, stepIn);
+          else { stepAttractAutopilot(world, SIM.fixedStep); world.state.screen = SCREEN.TITLE; }
         } else {
-          world.step(SIM.fixedStep, stepInput);
+          world.step(SIM.fixedStep, stepIn);
         }
-
         this.accumulator -= SIM.fixedStep;
       }
-
       this.syncVisuals();
     }
 
     syncVisuals() {
       const { state } = this.runtime.world;
-
-      // Micro camera shake during live impacts
-      if (state.fx.shakeTime > 0 && state.screen === SCREEN.PLAYING) {
-        const mag = state.fx.shakeMagnitude * (state.fx.shakeTime / 0.22);
-        this.cameras.main.setScroll(
-          Math.sin(state.time * 130) * mag,
-          Math.cos(state.time * 113) * mag,
-        );
+      if (state.hitStop.shakeTime > 0 && state.screen === SCREEN.PLAYING) {
+        const mag = state.hitStop.shakeMagnitude * (state.hitStop.shakeTime / 0.24);
+        this.cameras.main.setScroll(Math.sin(state.time * 130) * mag, Math.cos(state.time * 113) * mag);
       } else {
         this.cameras.main.setScroll(0, 0);
       }
@@ -176,71 +133,99 @@ export function createArenaSceneClass() {
       this.wireTagText.setVisible(false);
       this.deathTagText.setVisible(false);
 
-      let glowIndex = 0;
-      const pushGlow = (x, y, scale, tint, alpha) => {
-        if (glowIndex >= this.glowPool.length) return;
-        const orb = this.glowPool[glowIndex++];
-        orb.setPosition(x, y).setScale(scale).setTint(tint).setAlpha(alpha).setVisible(true);
+      let shadowIdx = 0;
+      const pushShadow = (x, y, sx, sy, alpha = 0.7) => {
+        if (shadowIdx < this.shadowPool.length) this.shadowPool[shadowIdx++].setPosition(x + 4, y + 11).setScale(sx, sy).setAlpha(alpha).setVisible(true);
       };
 
-      this.drawTelegraphsAndBeams(state);
+      let glowIdx = 0;
+      const pushGlow = (x, y, scale, tint, alpha) => {
+        if (glowIdx < this.glowPool.length) this.glowPool[glowIdx++].setPosition(x, y).setScale(scale).setTint(tint).setAlpha(alpha).setVisible(true);
+      };
+
+      let tagIdx = 0;
+      const pushTag = (x, y, text) => {
+        if (tagIdx >= this.beamTagPool.length) return;
+        const cx = Math.max(ARENA.left + 74, Math.min(ARENA.right - 74, x));
+        const cy = Math.max(ARENA.top + 24, Math.min(ARENA.bottom - 24, y));
+        this.beamTagPool[tagIdx++].setText(text).setPosition(cx, cy).setVisible(true);
+      };
+
+      const odPulse = 0.22 + (state.wire.overdriveCharge / 100) * 0.35;
+      const odTint = state.wire.overdriveReady ? PALETTE.overdriveHex : PALETTE.brassBrightHex;
+      for (const [cx, cy] of [[ARENA.left + 44, ARENA.top + 44], [ARENA.right - 44, ARENA.top + 44], [ARENA.left + 44, ARENA.bottom - 44], [ARENA.right - 44, ARENA.bottom - 44]]) {
+        pushGlow(cx, cy, 0.72, odTint, odPulse);
+      }
+
+      this.drawTelegraphsAndHazards(state, pushTag);
       this.drawSnapwireAndFlash(state, pushGlow);
       this.syncShards(state, pushGlow);
-      this.syncEnemies(state, pushGlow);
-      this.syncPylon(state, pushGlow);
-      this.syncPlayer(state, pushGlow);
+      this.syncEnemies(state, pushShadow, pushGlow, pushTag);
+      this.syncPylon(state, pushShadow, pushGlow);
+      this.syncPlayer(state, pushShadow, pushGlow);
       this.syncRingsAndSparks(state);
       this.syncPopups(state);
-      this.drawAimAndDeathReticle(state);
+      this.drawAimAndDeathForensics(state);
 
-      for (let i = glowIndex; i < this.glowPool.length; i += 1) {
-        this.glowPool[i].setVisible(false);
-      }
+      for (let i = shadowIdx; i < this.shadowPool.length; i += 1) this.shadowPool[i].setVisible(false);
+      for (let i = glowIdx; i < this.glowPool.length; i += 1) this.glowPool[i].setVisible(false);
+      for (let i = tagIdx; i < this.beamTagPool.length; i += 1) this.beamTagPool[i].setVisible(false);
     }
 
-    drawTelegraphsAndBeams(state) {
+    drawTelegraphsAndHazards(state, pushTag) {
       const g = this.telegraphGfx;
+      const weavers = state.enemies.filter((e) => e.kind === ENEMY_KIND.WEAVER && e.spawnTimer <= 0);
+      if (weavers.length >= 2) {
+        g.lineStyle(12, PALETTE.threatHex, 0.28).lineBetween(weavers[0].x, weavers[0].y, weavers[1].x, weavers[1].y);
+        g.lineStyle(4, PALETTE.threatHex, 0.95).lineBetween(weavers[0].x, weavers[0].y, weavers[1].x, weavers[1].y);
+        g.lineStyle(1.8, 0xffffff, 0.9).lineBetween(weavers[0].x, weavers[0].y, weavers[1].x, weavers[1].y);
+      }
+
+      for (const h of state.hazards) {
+        if (h.activeBlast > 0) {
+          g.fillStyle(PALETTE.threatHex, 0.45).fillCircle(h.x, h.y, h.radius);
+          g.lineStyle(4, 0xffffff, 0.9).strokeCircle(h.x, h.y, h.radius);
+        } else {
+          const pct = 1 - Math.max(0, h.timer / h.maxTimer);
+          g.fillStyle(PALETTE.threatHex, 0.14 + pct * 0.22).fillCircle(h.x, h.y, h.radius * pct);
+          g.lineStyle(2.8, PALETTE.threatHex, 0.95).strokeCircle(h.x, h.y, h.radius);
+          if (state.screen === SCREEN.PLAYING) pushTag(h.x, h.y - h.radius - 12, `BLAST ${h.timer.toFixed(2)}s`);
+        }
+      }
+
       for (const enemy of state.enemies) {
         if (enemy.spawnTimer > 0) continue;
-        if (enemy.kind !== ENEMY_KIND.LANCER && enemy.kind !== ENEMY_KIND.BOSS) continue;
+        if (enemy.kind === ENEMY_KIND.HOPPER && enemy.leapTarget) {
+          g.lineStyle(2.5, PALETTE.threatHex, 0.85).strokeCircle(enemy.leapTarget.x, enemy.leapTarget.y, 26);
+          drawDashedLine(g, enemy.x, enemy.y, enemy.leapTarget.x, enemy.leapTarget.y, 10, 8, 0, 2, PALETTE.threatHex, 0.7);
+        }
+        if (enemy.kind !== ENEMY_KIND.LANCER && !isBossKind(enemy.kind)) continue;
         if (enemy.beamState !== 'telegraph' && enemy.beamState !== 'fire') continue;
 
-        const angles = enemy.kind === ENEMY_KIND.BOSS ? [enemy.beamAngle, enemy.beamAngle + Math.PI] : [enemy.beamAngle];
-        for (const angle of angles) {
-          const clampedEnd = clipRayToArena(enemy.x, enemy.y, angle);
+        const boss = isBossKind(enemy.kind);
+        const angles = boss ? getBossBeamAngles(enemy) : [enemy.beamAngle];
+        angles.forEach((angle, idx) => {
+          const end = clipRayToArena(enemy.x, enemy.y, angle);
           if (enemy.beamState === 'telegraph') {
-            const maxT = enemy.kind === ENEMY_KIND.BOSS ? 1.05 : 0.88;
-            const urgency = 1 - Math.min(1, enemy.beamTimer / maxT);
-            const corridorW = (enemy.kind === ENEMY_KIND.BOSS ? 26 : 18) * (1.25 - urgency * 0.45);
-            g.lineStyle(corridorW, PALETTE.threatHex, 0.14 + urgency * 0.22);
-            g.lineBetween(enemy.x, enemy.y, clampedEnd.x, clampedEnd.y);
-
-            // Animated marching dashes along laser corridor
-            drawDashedLine(g, enemy.x, enemy.y, clampedEnd.x, clampedEnd.y, 16, 10, (state.time * 150) % 26, 2.8, PALETTE.threatHex, 0.95);
-
-            // Stark warning beacon circle along ray
-            const wx = enemy.x + Math.cos(angle) * 140;
-            const wy = enemy.y + Math.sin(angle) * 140;
-            if (wx > ARENA.left + 16 && wx < ARENA.right - 16 && wy > ARENA.top + 16 && wy < ARENA.bottom - 16) {
-              g.fillStyle(PALETTE.threatHex, 0.96);
-              g.fillCircle(wx, wy, 11);
-              g.lineStyle(2, 0xffffff, 0.95);
-              g.strokeCircle(wx, wy, 11);
-              g.lineStyle(2.8, 0xffffff, 1);
-              g.lineBetween(wx, wy - 5, wx, wy + 1);
-              g.fillStyle(0xffffff, 1);
-              g.fillCircle(wx, wy + 5, 1.8);
+            const urgency = 1 - Math.min(1, enemy.beamTimer / (boss ? 1.05 : 0.88));
+            g.lineStyle((boss ? 28 : 20) * (1.24 - urgency * 0.44), PALETTE.threatHex, 0.16 + urgency * 0.24).lineBetween(enemy.x, enemy.y, end.x, end.y);
+            drawDashedLine(g, enemy.x, enemy.y, end.x, end.y, 16, 10, (state.time * 160) % 26, 3, PALETTE.threatHex, 0.98);
+            const wx = enemy.x + Math.cos(angle) * 142;
+            const wy = enemy.y + Math.sin(angle) * 142;
+            if (wx > ARENA.left + 20 && wx < ARENA.right - 20 && wy > ARENA.top + 20 && wy < ARENA.bottom - 20) {
+              g.fillStyle(PALETTE.threatHex, 0.98).fillCircle(wx, wy, 12);
+              g.lineStyle(2.2, 0xffffff, 0.96).strokeCircle(wx, wy, 12);
+              g.lineStyle(3, 0xffffff, 1).lineBetween(wx, wy - 5, wx, wy + 1);
+              g.fillStyle(0xffffff, 1).fillCircle(wx, wy + 5.5, 1.9);
+              if (idx === 0 && state.screen === SCREEN.PLAYING) pushTag(wx, wy - 24, `BEAM ${enemy.beamTimer.toFixed(2)}s`);
             }
           } else {
-            const width = enemy.kind === ENEMY_KIND.BOSS ? 28 : 20;
-            g.lineStyle(width + 14, PALETTE.threatHex, 0.34);
-            g.lineBetween(enemy.x, enemy.y, clampedEnd.x, clampedEnd.y);
-            g.lineStyle(width, PALETTE.threatHex, 0.96);
-            g.lineBetween(enemy.x, enemy.y, clampedEnd.x, clampedEnd.y);
-            g.lineStyle(width * 0.4, 0xfff5f8, 1);
-            g.lineBetween(enemy.x, enemy.y, clampedEnd.x, clampedEnd.y);
+            const w = boss ? 30 : 22;
+            g.lineStyle(w + 14, PALETTE.threatHex, 0.36).lineBetween(enemy.x, enemy.y, end.x, end.y);
+            g.lineStyle(w, PALETTE.threatHex, 0.98).lineBetween(enemy.x, enemy.y, end.x, end.y);
+            g.lineStyle(w * 0.42, 0xfff5f8, 1).lineBetween(enemy.x, enemy.y, end.x, end.y);
           }
-        }
+        });
       }
     }
 
@@ -248,28 +233,19 @@ export function createArenaSceneClass() {
       const g = this.wireGfx;
       const wire = state.wire;
 
-      // Lingering high-energy snap detonation flash ribbon with smooth rounded caps
       if (wire.lastSnapFlash) {
         const f = wire.lastSnapFlash;
         const alpha = Math.max(0, f.timer / f.maxTimer);
         const tint = f.overdrive ? PALETTE.overdriveHex : PALETTE.wireWarmHex;
-        const outerW = f.width * (1.2 - alpha * 0.2);
-        const innerW = Math.max(4, f.width * 0.34 * alpha);
-        g.lineStyle(outerW, tint, alpha * 0.5);
-        g.lineBetween(f.ax, f.ay, f.bx, f.by);
-        g.fillStyle(tint, alpha * 0.5);
-        g.fillCircle(f.ax, f.ay, outerW * 0.5);
-        g.fillCircle(f.bx, f.by, outerW * 0.5);
-
-        g.lineStyle(innerW, 0xffffff, alpha * 0.92);
-        g.lineBetween(f.ax, f.ay, f.bx, f.by);
-        g.fillStyle(0xffffff, alpha * 0.92);
-        g.fillCircle(f.ax, f.ay, innerW * 0.5);
-        g.fillCircle(f.bx, f.by, innerW * 0.5);
+        const outerW = f.width * (1.22 - alpha * 0.2);
+        const innerW = Math.max(5, f.width * 0.36 * alpha);
+        g.lineStyle(outerW, tint, alpha * 0.52).lineBetween(f.ax, f.ay, f.bx, f.by);
+        g.fillStyle(tint, alpha * 0.52).fillCircle(f.ax, f.ay, outerW * 0.5).fillCircle(f.bx, f.by, outerW * 0.5);
+        g.lineStyle(innerW, 0xffffff, alpha * 0.94).lineBetween(f.ax, f.ay, f.bx, f.by);
+        g.fillStyle(0xffffff, alpha * 0.94).fillCircle(f.ax, f.ay, innerW * 0.5).fillCircle(f.bx, f.by, innerW * 0.5);
       }
 
       if (wire.phase === WIRE_STATE.IDLE) return;
-
       const ax = state.player.x;
       const ay = state.player.y;
       const bx = wire.anchorX;
@@ -282,25 +258,18 @@ export function createArenaSceneClass() {
       const nx = -dy / dist;
       const ny = dx / dist;
       const tagged = wire.taggedIds.size;
-      const hot = tagged >= 2 || wire.tension > 0.6;
+      const hot = tagged >= 2 || wire.tension > 0.55;
       const mainHex = wire.overdriveReady ? PALETTE.overdriveHex : (hot ? PALETTE.wireWarmHex : PALETTE.wireColdHex);
 
-      // Soft outer energy blast preview corridor
-      g.lineStyle(wire.overdriveReady ? 56 : 28, mainHex, wire.overdriveReady ? 0.16 : (tagged > 0 ? 0.2 : 0.11));
-      g.lineBetween(ax, ay, bx, by);
+      g.lineStyle(wire.overdriveReady ? 62 : 34, mainHex, wire.overdriveReady ? 0.18 : (tagged > 0 ? 0.22 : 0.12)).lineBetween(ax, ay, bx, by);
 
-      // Dual jagged electric arc strands crackling between Striker and Pylon
-      const segments = Math.max(10, Math.min(30, Math.floor(dist / 22)));
-      const amp = (wire.overdriveReady ? 10 : 5) + tagged * 1.6;
-      for (const strand of [1, -0.6]) {
-        g.lineStyle(strand > 0 ? 4.2 : 2.2, strand > 0 ? mainHex : PALETTE.wireHotHex, strand > 0 ? 0.95 : 0.78);
-        g.beginPath();
-        for (let i = 0; i <= segments; i += 1) {
-          const t = i / segments;
-          const env = Math.sin(t * Math.PI);
-          const jag = (i === 0 || i === segments)
-            ? 0
-            : Math.sin(t * 31 * strand + state.time * 48) * amp * env * strand;
+      const segs = Math.max(10, Math.min(32, Math.floor(dist / 20)));
+      const amp = (wire.overdriveReady ? 11 : 5.5) + tagged * 1.7;
+      for (const strand of [1, -0.62]) {
+        g.lineStyle(strand > 0 ? 4.8 : 2.6, strand > 0 ? mainHex : PALETTE.wireHotHex, strand > 0 ? 0.96 : 0.8).beginPath();
+        for (let i = 0; i <= segs; i += 1) {
+          const t = i / segs;
+          const jag = (i === 0 || i === segs) ? 0 : Math.sin(t * 31 * strand + state.time * 48) * amp * Math.sin(t * Math.PI) * strand;
           const px = ax + dx * t + nx * jag;
           const py = ay + dy * t + ny * jag;
           if (i === 0) g.moveTo(px, py);
@@ -309,30 +278,23 @@ export function createArenaSceneClass() {
         g.strokePath();
       }
 
-      // White-hot taut inner filament
-      g.lineStyle(hot || wire.overdriveReady ? 3.2 : 2.2, PALETTE.wireHotHex, 1);
-      g.lineBetween(ax, ay, bx, by);
+      g.lineStyle(hot || wire.overdriveReady ? 3.8 : 2.6, PALETTE.wireHotHex, 1).lineBetween(ax, ay, bx, by);
+      pushGlow((ax + bx) * 0.5, (ay + by) * 0.5, 1.05 + tagged * 0.2, mainHex, 0.36);
 
-      // Midpoint additive energy bloom
-      pushGlow((ax + bx) * 0.5, (ay + by) * 0.5, 0.9 + tagged * 0.18, mainHex, 0.32);
-
-      // Crisp diegetic lock-on badge near wire midpoint
-      if (tagged > 0) {
-        const mx = Math.max(ARENA.left + 110, Math.min(ARENA.right - 110, (ax + bx) * 0.5 + nx * -30));
-        const my = Math.max(ARENA.top + 36, Math.min(ARENA.bottom - 36, (ay + by) * 0.5 + ny * -30));
-        const label = wire.overdriveReady ? `OVERDRIVE LOCK ×${tagged}` : `LOCKED ×${tagged} · SNAP!`;
+      if (tagged > 0 && state.screen === SCREEN.PLAYING) {
+        const mx = Math.max(ARENA.left + 135, Math.min(ARENA.right - 135, (ax + bx) * 0.5 + nx * -34));
+        const my = Math.max(ARENA.top + 56, Math.min(ARENA.bottom - 36, (ay + by) * 0.5 + ny * -34));
+        const rankTag = ['', 'SNAP', 'DOUBLE', 'TRIPLE', 'QUAD', 'MEGA'][Math.min(5, tagged)];
+        const label = wire.overdriveReady ? `OVERDRIVE LOCK ×${tagged} · RELEASE!` : `LOCKED ×${tagged} (${rankTag}) · RELEASE TO SNAP!`;
         this.wireTagText.setText(label).setPosition(mx, my).setVisible(true);
-        const bw = this.wireTagText.width + 20;
-        this.wireTagBg.fillStyle(0x09101f, 0.9);
-        this.wireTagBg.fillRoundedRect(mx - bw * 0.5, my - 13, bw, 26, 6);
-        this.wireTagBg.lineStyle(2, mainHex, 0.95);
-        this.wireTagBg.strokeRoundedRect(mx - bw * 0.5, my - 13, bw, 26, 6);
+        const bw = this.wireTagText.width + 22;
+        this.wireTagBg.fillStyle(0x08101f, 0.92).fillRoundedRect(mx - bw * 0.5, my - 14, bw, 28, 6);
+        this.wireTagBg.lineStyle(2.2, mainHex, 1).strokeRoundedRect(mx - bw * 0.5, my - 14, bw, 28, 6);
       }
     }
 
-    syncEnemies(state, pushGlow) {
+    syncEnemies(state, pushShadow, pushGlow, pushTag) {
       const aliveIds = new Set();
-
       for (const enemy of state.enemies) {
         aliveIds.add(enemy.id);
         let entry = this.enemySprites.get(enemy.id);
@@ -342,171 +304,127 @@ export function createArenaSceneClass() {
         }
 
         const spawning = enemy.spawnTimer > 0;
-        const alpha = spawning ? 0.35 + (1 - enemy.spawnTimer / 0.52) * 0.5 : 1;
-
+        const alpha = spawning ? 0.38 + (1 - enemy.spawnTimer / 0.48) * 0.5 : 1;
         if (spawning) {
-          const progress = 1 - enemy.spawnTimer / 0.52;
-          this.fxGfx.lineStyle(2.4, PALETTE.threatBrightHex, 0.75);
-          this.fxGfx.strokeCircle(enemy.x, enemy.y, enemy.radius * (1.9 - progress * 0.9));
+          this.fxGfx.lineStyle(2.6, PALETTE.threatBrightHex, 0.78).strokeCircle(enemy.x, enemy.y, enemy.radius * (1.9 - (1 - enemy.spawnTimer / 0.48) * 0.9));
+        } else {
+          const sh = isBossKind(enemy.kind) ? 1.55 : 0.68;
+          pushShadow(enemy.x, enemy.y, sh, sh * 0.72, isBossKind(enemy.kind) ? 0.85 : 0.65);
         }
 
-        const flashTint = enemy.hitFlash > 0 ? 0xffffff : null;
-
+        const flash = enemy.hitFlash > 0;
         if (enemy.kind === ENEMY_KIND.LANCER) {
           const charging = enemy.beamState === 'telegraph' || enemy.beamState === 'fire';
-          const spread = charging ? 0.28 + Math.sin(state.time * 28) * 0.05 : 0.05;
+          const spread = charging ? 0.3 + Math.sin(state.time * 28) * 0.05 : 0.05;
           entry.body.setPosition(enemy.x, enemy.y).setRotation(enemy.angle).setAlpha(alpha);
           entry.topProng.setPosition(enemy.x, enemy.y).setRotation(enemy.angle - spread).setAlpha(alpha);
           entry.botProng.setPosition(enemy.x, enemy.y).setRotation(enemy.angle + spread).setAlpha(alpha);
-          if (flashTint) {
-            entry.body.setTintFill(flashTint);
-          } else {
-            entry.body.clearTint();
-          }
-          if (charging) pushGlow(enemy.x, enemy.y, 0.85, PALETTE.lancerHex, 0.5);
+          if (flash) entry.body.setTintFill(0xffffff); else entry.body.clearTint();
+          if (charging) pushGlow(enemy.x, enemy.y, 1.0, PALETTE.threatHex, 0.52);
         } else if (enemy.kind === ENEMY_KIND.CUTTER) {
           entry.blade.setPosition(enemy.x, enemy.y).setRotation(enemy.spin).setAlpha(alpha);
           entry.hub.setPosition(enemy.x, enemy.y).setRotation(-enemy.spin * 0.35).setAlpha(alpha);
-          if (flashTint) entry.blade.setTintFill(flashTint);
-          else entry.blade.clearTint();
-        } else if (enemy.kind === ENEMY_KIND.BOSS) {
-          entry.gear.setPosition(enemy.x, enemy.y).setRotation(enemy.spin).setAlpha(alpha);
-          entry.hull.setPosition(enemy.x, enemy.y).setRotation(-enemy.spin * 0.5).setAlpha(alpha);
-          if (flashTint) entry.hull.setTintFill(flashTint);
-          else entry.hull.clearTint();
-          pushGlow(enemy.x, enemy.y, 1.8, PALETTE.threatHex, 0.34);
+          if (flash) entry.blade.setTintFill(0xffffff); else entry.blade.clearTint();
+          if (state.screen === SCREEN.PLAYING && state.wire.phase === WIRE_STATE.PINNED && !enemy.tagged) {
+            pushTag(enemy.x, enemy.y - 36, 'WIRE CUTTER!');
+          }
+        } else if (isBossKind(enemy.kind)) {
+          if (entry.gear) entry.gear.setPosition(enemy.x, enemy.y).setRotation(enemy.spin).setAlpha(alpha);
+          entry.hull.setPosition(enemy.x, enemy.y).setRotation(entry.gear ? -enemy.spin * 0.5 : enemy.spin * 0.45).setAlpha(alpha);
+          if (flash) entry.hull.setTintFill(0xffffff); else entry.hull.clearTint();
+          pushGlow(enemy.x, enemy.y, 2.1, PALETTE.threatHex, 0.38);
 
-          // Segmented HP armor ring drawn crisply between gear and hull
           for (let i = 0; i < enemy.maxHp; i += 1) {
-            const startA = (i / enemy.maxHp) * Math.PI * 2 - Math.PI * 0.5 + 0.1;
-            const endA = ((i + 1) / enemy.maxHp) * Math.PI * 2 - Math.PI * 0.5 - 0.1;
-            this.fxGfx.lineStyle(9, i < enemy.hp ? PALETTE.threatHex : 0x263452, i < enemy.hp ? 0.96 : 0.45);
-            this.fxGfx.beginPath();
-            this.fxGfx.arc(enemy.x, enemy.y, 52, startA, endA, false);
-            this.fxGfx.strokePath();
+            const a0 = (i / enemy.maxHp) * Math.PI * 2 - Math.PI * 0.5 + 0.09;
+            const a1 = ((i + 1) / enemy.maxHp) * Math.PI * 2 - Math.PI * 0.5 - 0.09;
+            this.fxGfx.lineStyle(10, i < enemy.hp ? PALETTE.threatHex : 0x263452, i < enemy.hp ? 0.98 : 0.45)
+              .beginPath().arc(enemy.x, enemy.y, 58, a0, a1, false).strokePath();
           }
-
-          this.syncBossRelays(enemy, state.time, pushGlow);
+          this.syncBossRelays(enemy, state.time, pushShadow, pushGlow);
         } else {
-          entry.main.setPosition(enemy.x, enemy.y).setAlpha(alpha);
-          if (enemy.kind === ENEMY_KIND.DRIFTER || enemy.kind === ENEMY_KIND.SPLITTER) {
-            entry.main.setRotation(enemy.spin * 0.45);
-          } else {
-            entry.main.setRotation(enemy.angle);
-          }
-          if (flashTint) entry.main.setTintFill(flashTint);
-          else entry.main.clearTint();
+          const spinOnly = enemy.kind === ENEMY_KIND.SPLITTER || enemy.kind === ENEMY_KIND.MINE || enemy.kind === ENEMY_KIND.WEAVER;
+          entry.main.setPosition(enemy.x, enemy.y).setRotation(spinOnly ? enemy.spin * 0.45 : enemy.angle).setAlpha(alpha);
+          if (flash) entry.main.setTintFill(0xffffff); else entry.main.clearTint();
         }
 
-        // Unmistakable golden lock-on bracket + additive glow when tagged on Snapwire
         if (enemy.tagged) {
-          drawLockBracket(this.fxGfx, enemy.x, enemy.y, enemy.radius + 10, state.time, PALETTE.wireHotHex);
-          pushGlow(enemy.x, enemy.y, 0.92, PALETTE.wireWarmHex, 0.45);
+          drawLockBracket(this.fxGfx, enemy.x, enemy.y, enemy.radius + 11, state.time, PALETTE.wireHotHex);
+          pushGlow(enemy.x, enemy.y, 1.08, PALETTE.wireWarmHex, 0.48);
         }
       }
 
-      // Clean up dead enemy sprites
       for (const [id, entry] of this.enemySprites.entries()) {
         if (!aliveIds.has(id)) {
-          for (const part of Object.values(entry)) {
-            if (part && typeof part.destroy === 'function') part.destroy();
-          }
+          for (const part of Object.values(entry)) if (part && part.destroy) part.destroy();
           this.enemySprites.delete(id);
         }
       }
-
-      // Hide boss relays if no boss present
-      if (!state.enemies.some((e) => e.kind === ENEMY_KIND.BOSS)) {
-        for (const sprite of this.relaySprites.values()) {
-          sprite.setVisible(false);
-        }
+      if (!state.enemies.some((e) => isBossKind(e.kind))) {
+        for (const s of this.relaySprites.values()) s.setVisible(false);
       }
     }
 
-    syncBossRelays(boss, time, pushGlow) {
+    syncBossRelays(boss, time, pushShadow, pushGlow) {
       if (!boss.relays) return;
-      for (const relay of boss.relays) {
-        // Conduit tether connecting boss core to relay node
+      for (const r of boss.relays) {
         drawDashedLine(
-          this.telegraphGfx,
-          boss.x,
-          boss.y,
-          relay.x,
-          relay.y,
-          8,
-          6,
-          (time * 40) % 14,
-          relay.alive ? 2.6 : 1.4,
-          relay.alive ? (relay.tagged ? PALETTE.wireHotHex : PALETTE.brassBrightHex) : 0x5c759e,
-          relay.alive ? 0.72 : 0.3,
+          this.telegraphGfx, boss.x, boss.y, r.x, r.y, 9, 6, (time * 45) % 15,
+          r.alive ? 3 : 1.5, r.alive ? (r.tagged ? PALETTE.wireHotHex : PALETTE.brassBrightHex) : 0x5c759e, r.alive ? 0.78 : 0.3,
         );
-
-        let sprite = this.relaySprites.get(relay.id);
+        let sprite = this.relaySprites.get(r.id);
         if (!sprite) {
-          sprite = this.add.image(relay.x, relay.y, 'boss-relay').setScale(0.64).setDepth(5.4);
-          this.relaySprites.set(relay.id, sprite);
+          sprite = this.add.image(r.x, r.y, 'boss-relay').setScale(0.7).setDepth(5.5);
+          this.relaySprites.set(r.id, sprite);
         }
-        sprite
-          .setVisible(true)
-          .setPosition(relay.x, relay.y)
-          .setTexture(relay.alive ? 'boss-relay' : 'boss-relay-broken')
-          .setRotation(relay.alive ? time * 2.1 : 0);
-
-        if (relay.alive) {
-          pushGlow(relay.x, relay.y, relay.tagged ? 0.98 : 0.65, relay.tagged ? PALETTE.wireHotHex : PALETTE.brassBrightHex, relay.tagged ? 0.56 : 0.28);
-          if (relay.tagged) {
-            drawLockBracket(this.fxGfx, relay.x, relay.y, relay.radius + 10, time, PALETTE.wireHotHex);
-          }
+        sprite.setVisible(true).setPosition(r.x, r.y).setTexture(r.alive ? 'boss-relay' : 'boss-relay-broken').setRotation(r.alive ? time * 2.1 : 0);
+        if (r.alive) {
+          pushShadow(r.x, r.y, 0.52, 0.36, 0.55);
+          pushGlow(r.x, r.y, r.tagged ? 1.15 : 0.72, r.tagged ? PALETTE.wireHotHex : PALETTE.brassBrightHex, r.tagged ? 0.6 : 0.3);
+          if (r.tagged) drawLockBracket(this.fxGfx, r.x, r.y, r.radius + 10, time, PALETTE.wireHotHex);
         }
       }
     }
 
     createEnemyVisual(enemy) {
       if (enemy.kind === ENEMY_KIND.LANCER) {
-        const topProng = this.add.image(enemy.x, enemy.y, 'enemy-lancer-prong').setScale(0.58).setOrigin(0.45, 0.72).setDepth(5.1);
-        const botProng = this.add.image(enemy.x, enemy.y, 'enemy-lancer-prong').setScale(0.58, -0.58).setOrigin(0.45, 0.72).setDepth(5.1);
-        const body = this.add.image(enemy.x, enemy.y, 'enemy-lancer-body').setScale(0.58).setDepth(5.2);
-        return { topProng, botProng, body };
+        return {
+          topProng: this.add.image(enemy.x, enemy.y, 'enemy-lancer-prong').setScale(0.68).setOrigin(0.45, 0.72).setDepth(5.1),
+          botProng: this.add.image(enemy.x, enemy.y, 'enemy-lancer-prong').setScale(0.68, -0.68).setOrigin(0.45, 0.72).setDepth(5.1),
+          body: this.add.image(enemy.x, enemy.y, 'enemy-lancer-body').setScale(0.68).setDepth(5.2),
+        };
       }
       if (enemy.kind === ENEMY_KIND.CUTTER) {
-        const blade = this.add.image(enemy.x, enemy.y, 'enemy-cutter-blade').setScale(0.6).setDepth(5.1);
-        const hub = this.add.image(enemy.x, enemy.y, 'enemy-cutter-hub').setScale(0.6).setDepth(5.2);
-        return { blade, hub };
+        return {
+          blade: this.add.image(enemy.x, enemy.y, 'enemy-cutter-blade').setScale(0.68).setDepth(5.1),
+          hub: this.add.image(enemy.x, enemy.y, 'enemy-cutter-hub').setScale(0.68).setDepth(5.2),
+        };
       }
-      if (enemy.kind === ENEMY_KIND.BOSS) {
-        const gear = this.add.image(enemy.x, enemy.y, 'boss-gear').setScale(0.62).setDepth(4.9);
-        const hull = this.add.image(enemy.x, enemy.y, 'boss-hull').setScale(0.62).setDepth(5.2);
-        return { gear, hull };
+      if (enemy.kind === ENEMY_KIND.BOSS_WARDEN) {
+        return {
+          gear: this.add.image(enemy.x, enemy.y, 'boss-gear').setScale(0.7).setDepth(4.9),
+          hull: this.add.image(enemy.x, enemy.y, 'boss-hull').setScale(0.7).setDepth(5.2),
+        };
       }
-      const keyMap = {
-        [ENEMY_KIND.DRIFTER]: 'enemy-drifter',
-        [ENEMY_KIND.CHASER]: 'enemy-chaser',
-        [ENEMY_KIND.SPLITTER]: 'enemy-splitter',
-        [ENEMY_KIND.MINI]: 'enemy-mini',
-      };
-      const main = this.add.image(enemy.x, enemy.y, keyMap[enemy.kind] || 'enemy-drifter').setScale(0.6).setDepth(5.1);
-      return { main };
+      if (enemy.kind === ENEMY_KIND.BOSS_SERAPH) return { hull: this.add.image(enemy.x, enemy.y, 'boss-seraph').setScale(0.72).setDepth(5.2) };
+      if (enemy.kind === ENEMY_KIND.BOSS_HYDRA) return { hull: this.add.image(enemy.x, enemy.y, 'boss-hydra').setScale(0.72).setDepth(5.2) };
+      return { main: this.add.image(enemy.x, enemy.y, KEY_MAP[enemy.kind] || 'enemy-drifter').setScale(0.68).setDepth(5.1) };
     }
 
-    syncPylon(state, pushGlow) {
+    syncPylon(state, pushShadow, pushGlow) {
       const wire = state.wire;
       const visible = wire.phase !== WIRE_STATE.IDLE;
       this.pylonClaws.setVisible(visible);
       this.pylonBase.setVisible(visible);
       if (!visible) return;
-
-      this.pylonClaws
-        .setPosition(wire.anchorX, wire.anchorY)
-        .setRotation(wire.phase === WIRE_STATE.PINNED ? state.time * 1.4 : state.time * 10);
+      pushShadow(wire.anchorX, wire.anchorY, 0.65, 0.45, 0.68);
+      this.pylonClaws.setPosition(wire.anchorX, wire.anchorY).setRotation(wire.phase === WIRE_STATE.PINNED ? state.time * 1.4 : state.time * 10);
       this.pylonBase.setPosition(wire.anchorX, wire.anchorY);
-
-      const pulse = 24 + Math.sin(state.time * 12) * 4 + wire.tension * 10;
-      this.fxGfx.lineStyle(2.2, wire.overdriveReady ? PALETTE.overdriveHex : PALETTE.brassBrightHex, 0.56);
-      this.fxGfx.strokeCircle(wire.anchorX, wire.anchorY, pulse);
-      pushGlow(wire.anchorX, wire.anchorY, 0.88 + wire.tension * 0.35, wire.overdriveReady ? PALETTE.overdriveHex : PALETTE.wireWarmHex, 0.44);
+      this.fxGfx.lineStyle(2.4, wire.overdriveReady ? PALETTE.overdriveHex : PALETTE.brassBrightHex, 0.6)
+        .strokeCircle(wire.anchorX, wire.anchorY, 28 + Math.sin(state.time * 12) * 4 + wire.tension * 10);
+      pushGlow(wire.anchorX, wire.anchorY, 1.05 + wire.tension * 0.35, wire.overdriveReady ? PALETTE.overdriveHex : PALETTE.wireWarmHex, 0.48);
     }
 
-    syncPlayer(state, pushGlow) {
+    syncPlayer(state, pushShadow, pushGlow) {
       const p = state.player;
       const alive = state.screen !== SCREEN.GAME_OVER || p.lives > 0;
       this.playerSprite.setVisible(alive);
@@ -514,158 +432,95 @@ export function createArenaSceneClass() {
 
       const od = state.wire.overdriveReady;
       const blink = p.invuln > 0 && Math.floor(state.time * 18) % 2 === 0;
+      pushShadow(p.x, p.y, 0.72, 0.5, blink ? 0.3 : 0.72);
 
-      // Subtle afterimage trail dots
       for (let i = 1; i < p.trail.length; i += 1) {
         const t = 1 - i / p.trail.length;
-        this.fxGfx.fillStyle(od ? PALETTE.overdriveHex : PALETTE.playerBodyHex, t * 0.24);
-        this.fxGfx.fillCircle(p.trail[i].x, p.trail[i].y, 6.2 * t);
+        this.fxGfx.fillStyle(od ? PALETTE.overdriveHex : PALETTE.playerBodyHex, t * 0.25).fillCircle(p.trail[i].x, p.trail[i].y, 7 * t);
       }
 
-      // Graze halo dashed ring showing exact close-call risk boundary
-      drawDashedCircle(
-        this.fxGfx,
-        p.x,
-        p.y,
-        PLAYER_CFG.grazeRadius,
-        24,
-        state.time * 0.5,
-        od ? 2.2 : 1.5,
-        od ? PALETTE.overdriveHex : PALETTE.playerBodyHex,
-        od ? 0.52 : 0.28,
-      );
+      drawDashedCircle(this.fxGfx, p.x, p.y, PLAYER_CFG.grazeRadius, 26, state.time * 0.5, od ? 2.4 : 1.6, od ? PALETTE.overdriveHex : PALETTE.playerBodyHex, od ? 0.55 : 0.3);
 
-      // Animated luminous dual thruster cones behind Striker (true local interpolation!)
-      const flicker = 15 + Math.sin(state.time * 45) * 4.5;
+      const flicker = 17 + Math.sin(state.time * 45) * 5;
       const cos = Math.cos(p.angle);
       const sin = Math.sin(p.angle);
-      for (const side of [-8, 8]) {
-        const bx = p.x - cos * 18 - sin * side;
-        const by = p.y - sin * 18 + cos * side;
-        const tx = p.x - cos * (18 + flicker) - sin * (side * 0.6);
-        const ty = p.y - sin * (18 + flicker) + cos * (side * 0.6);
-        const mx = bx + (tx - bx) * 0.55;
-        const my = by + (ty - by) * 0.55;
-        this.fxGfx.lineStyle(5.5, od ? PALETTE.overdriveHex : PALETTE.playerBodyHex, blink ? 0.35 : 0.88);
-        this.fxGfx.lineBetween(bx, by, tx, ty);
-        this.fxGfx.lineStyle(2.4, 0xffffff, blink ? 0.35 : 0.96);
-        this.fxGfx.lineBetween(bx, by, mx, my);
+      for (const side of [-10, 10]) {
+        const bx = p.x - cos * 22 - sin * side;
+        const by = p.y - sin * 22 + cos * side;
+        const tx = p.x - cos * (22 + flicker) - sin * (side * 0.6);
+        const ty = p.y - sin * (22 + flicker) + cos * (side * 0.6);
+        this.fxGfx.lineStyle(6, od ? PALETTE.overdriveHex : PALETTE.playerBodyHex, blink ? 0.35 : 0.9).lineBetween(bx, by, tx, ty);
+        this.fxGfx.lineStyle(2.6, 0xffffff, blink ? 0.35 : 0.96).lineBetween(bx, by, bx + (tx - bx) * 0.55, by + (ty - by) * 0.55);
       }
 
-      this.playerSprite
-        .setTexture(od ? 'striker-overdrive' : 'striker-hull')
-        .setPosition(p.x, p.y)
-        .setRotation(p.angle)
-        .setAlpha(blink ? 0.4 : 1);
-
-      pushGlow(p.x, p.y, od ? 1.15 : 0.85, od ? PALETTE.overdriveHex : PALETTE.playerBodyHex, od ? 0.46 : 0.28);
+      this.playerSprite.setTexture(od ? 'striker-overdrive' : 'striker-hull').setPosition(p.x, p.y).setRotation(p.angle).setAlpha(blink ? 0.4 : 1);
+      pushGlow(p.x, p.y, od ? 1.3 : 0.96, od ? PALETTE.overdriveHex : PALETTE.playerBodyHex, od ? 0.5 : 0.32);
     }
 
     syncShards(state, pushGlow) {
       let idx = 0;
       for (const s of state.shards) {
         if (idx >= this.shardPool.length) break;
-        const sprite = this.shardPool[idx++];
-        const lifeRatio = Math.max(0, s.life / s.maxLife);
-        sprite
-          .setPosition(s.x, s.y)
-          .setRotation(Math.sin(state.time * 6 + s.x) * 0.28)
-          .setScale(0.48 + Math.sin(state.time * 8 + s.y) * 0.04)
-          .setVisible(true);
-
-        // Visible countdown decay ring inviting daring pickup dashes
-        this.fxGfx.lineStyle(1.8, PALETTE.shardHex, 0.58);
-        this.fxGfx.beginPath();
-        this.fxGfx.arc(s.x, s.y, s.radius + 6, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * lifeRatio, false);
-        this.fxGfx.strokePath();
-
-        if (idx <= 8) pushGlow(s.x, s.y, 0.42, PALETTE.shardHex, 0.26);
+        const ratio = Math.max(0, s.life / s.maxLife);
+        this.shardPool[idx++].setPosition(s.x, s.y).setRotation(Math.sin(state.time * 6 + s.x) * 0.28).setScale(0.56 + Math.sin(state.time * 8 + s.y) * 0.05).setVisible(true);
+        this.fxGfx.lineStyle(2, PALETTE.shardHex, 0.62).beginPath().arc(s.x, s.y, s.radius + 7, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * ratio, false).strokePath();
+        if (idx <= 10) pushGlow(s.x, s.y, 0.48, PALETTE.shardHex, 0.28);
       }
-      for (let i = idx; i < this.shardPool.length; i += 1) {
-        this.shardPool[i].setVisible(false);
-      }
+      for (let i = idx; i < this.shardPool.length; i += 1) this.shardPool[i].setVisible(false);
     }
 
     syncRingsAndSparks(state) {
       for (const r of state.fx.rings) {
-        const alpha = Math.max(0, r.life / r.maxLife);
-        this.fxGfx.lineStyle(Math.max(1, r.lineWidth * alpha), r.tint, alpha * 0.88);
-        this.fxGfx.strokeCircle(r.x, r.y, r.radius);
+        const a = Math.max(0, r.life / r.maxLife);
+        this.fxGfx.lineStyle(Math.max(1, r.lineWidth * a), r.tint, a * 0.9).strokeCircle(r.x, r.y, r.radius);
       }
-
-      let sparkIdx = 0;
+      let idx = 0;
       for (const p of state.fx.particles) {
-        if (sparkIdx >= this.sparkPool.length) break;
-        const sp = this.sparkPool[sparkIdx++];
-        const alpha = Math.max(0, p.life / p.maxLife);
-        sp.setPosition(p.x, p.y)
-          .setScale(p.size * (0.45 + alpha * 0.65))
-          .setRotation(Math.atan2(p.vy, p.vx) + Math.PI * 0.5)
-          .setTint(p.tint)
-          .setAlpha(alpha)
-          .setVisible(true);
+        if (idx >= this.sparkPool.length) break;
+        const a = Math.max(0, p.life / p.maxLife);
+        this.sparkPool[idx++].setPosition(p.x, p.y).setScale(p.size * (0.5 + a * 0.7)).setRotation(Math.atan2(p.vy, p.vx) + Math.PI * 0.5).setTint(p.tint).setAlpha(a).setVisible(true);
       }
-      for (let i = sparkIdx; i < this.sparkPool.length; i += 1) {
-        this.sparkPool[i].setVisible(false);
-      }
+      for (let i = idx; i < this.sparkPool.length; i += 1) this.sparkPool[i].setVisible(false);
     }
 
     syncPopups(state) {
       let idx = 0;
-      for (const pop of state.fx.popups) {
-        if (idx >= this.popupPool.length) break;
-        const txt = this.popupPool[idx++];
-        const alpha = Math.min(1, (pop.life / pop.maxLife) * 1.6);
-        txt.setText(pop.text)
-          .setPosition(pop.x, pop.y)
-          .setScale(pop.scale)
-          .setColor(pop.color)
-          .setAlpha(alpha)
-          .setVisible(true);
+      // Hide stale floating popups during Game Over so nothing clips behind the forensic card
+      if (state.screen !== SCREEN.GAME_OVER) {
+        for (const pop of state.fx.popups) {
+          if (idx >= this.popupPool.length) break;
+          this.popupPool[idx++].setText(pop.text).setPosition(pop.x, pop.y).setScale(pop.scale).setColor(pop.color).setAlpha(Math.min(1, (pop.life / pop.maxLife) * 1.6)).setVisible(true);
+        }
       }
-      for (let i = idx; i < this.popupPool.length; i += 1) {
-        this.popupPool[i].setVisible(false);
-      }
+      for (let i = idx; i < this.popupPool.length; i += 1) this.popupPool[i].setVisible(false);
     }
 
-    drawAimAndDeathReticle(state) {
-      // Tactical brass aim reticle when ready to pin
+    drawAimAndDeathForensics(state) {
       if (state.screen === SCREEN.PLAYING && state.wire.phase === WIRE_STATE.IDLE) {
-        const x = state.aimX;
-        const y = state.aimY;
+        const { aimX: x, aimY: y } = state;
         if (x > ARENA.left && x < ARENA.right && y > ARENA.top && y < ARENA.bottom) {
-          const tint = state.wire.severCooldown > 0 ? PALETTE.threatHex : PALETTE.brassBrightHex;
-          this.fxGfx.lineStyle(2, tint, 0.82);
-          this.fxGfx.strokeCircle(x, y, 12);
-          this.fxGfx.lineBetween(x - 18, y, x - 7, y);
-          this.fxGfx.lineBetween(x + 7, y, x + 18, y);
-          this.fxGfx.lineBetween(x, y - 18, x, y - 7);
-          this.fxGfx.lineBetween(x, y + 7, x, y + 18);
+          const g = this.fxGfx.lineStyle(2.2, state.wire.severCooldown > 0 ? PALETTE.threatHex : PALETTE.brassBrightHex, 0.85);
+          g.strokeCircle(x, y, 13).lineBetween(x - 19, y, x - 7, y).lineBetween(x + 7, y, x + 19, y).lineBetween(x, y - 19, x, y - 7).lineBetween(x, y + 7, x, y + 19);
         }
       }
 
-      // Explicit cause-of-death targeting reticle frozen on Game Over
       if (state.screen === SCREEN.GAME_OVER && state.deathCause) {
         const d = state.deathCause;
         const g = this.deathGfx;
-        if (d.beam && d.beam.isBeam) {
-          g.lineStyle(16, PALETTE.threatHex, 0.55);
-          g.lineBetween(d.beam.ax, d.beam.ay, d.beam.bx, d.beam.by);
-        }
-        const pulse = d.radius + 12 + Math.sin(state.time * 8) * 3;
-        g.lineStyle(4.5, PALETTE.threatHex, 0.98);
-        g.strokeCircle(d.x, d.y, pulse);
-        drawDashedCircle(g, d.x, d.y, pulse + 10, 20, state.time * 0.7, 2.4, 0xffffff, 0.9);
+        if (d.beam && d.beam.isBeam) g.lineStyle(18, PALETTE.threatHex, 0.56).lineBetween(d.beam.ax, d.beam.ay, d.beam.bx, d.beam.by);
+        g.fillStyle(0xffffff, 0.95).fillCircle(d.playerX, d.playerY, 7);
+        g.lineStyle(3, PALETTE.threatBrightHex, 1).lineBetween(d.x, d.y, d.playerX, d.playerY);
 
-        const tagText = `FATAL HIT: ${d.label}`;
-        this.deathTagText.setText(tagText);
-        const tw = this.deathTagText.width + 22;
-        const tx = Math.max(ARENA.left + tw * 0.5 + 12, Math.min(ARENA.right - tw * 0.5 - 12, d.x));
+        const pulse = d.radius + 14 + Math.sin(state.time * 8) * 3;
+        g.lineStyle(4.5, PALETTE.threatHex, 1).strokeCircle(d.x, d.y, pulse);
+        drawDashedCircle(g, d.x, d.y, pulse + 11, 20, state.time * 0.7, 2.5, 0xffffff, 0.92);
+
+        this.deathTagText.setText(`FATAL HIT: ${d.label}`);
+        const tw = this.deathTagText.width + 24;
+        const tx = Math.max(ARENA.left + tw * 0.5 + 14, Math.min(ARENA.right - tw * 0.5 - 14, d.x));
         const ty = d.y > ARENA.centerY ? d.y - pulse - 30 : d.y + pulse + 30;
-        this.deathTagBg.fillStyle(0x5b0c22, 0.95);
-        this.deathTagBg.fillRoundedRect(tx - tw * 0.5, ty - 15, tw, 30, 6);
-        this.deathTagBg.lineStyle(2, PALETTE.threatBrightHex, 1);
-        this.deathTagBg.strokeRoundedRect(tx - tw * 0.5, ty - 15, tw, 30, 6);
+        this.deathTagBg.fillStyle(0x5b0b20, 0.96).fillRoundedRect(tx - tw * 0.5, ty - 16, tw, 32, 6);
+        this.deathTagBg.lineStyle(2.2, PALETTE.threatBrightHex, 1).strokeRoundedRect(tx - tw * 0.5, ty - 16, tw, 32, 6);
         this.deathTagText.setPosition(tx, ty).setVisible(true);
       }
     }
@@ -674,20 +529,14 @@ export function createArenaSceneClass() {
 
 function drawLockBracket(g, cx, cy, size, time, colorHex) {
   const r = size + Math.sin(time * 22) * 2;
-  const c = 8;
-  g.lineStyle(3, colorHex, 1);
-  // Top-left
-  g.lineBetween(cx - r, cy - r + c, cx - r, cy - r);
-  g.lineBetween(cx - r, cy - r, cx - r + c, cy - r);
-  // Top-right
-  g.lineBetween(cx + r - c, cy - r, cx + r, cy - r);
-  g.lineBetween(cx + r, cy - r, cx + r, cy - r + c);
-  // Bottom-right
-  g.lineBetween(cx + r, cy + r - c, cx + r, cy + r);
-  g.lineBetween(cx + r, cy + r, cx + r - c, cy + r);
-  // Bottom-left
-  g.lineBetween(cx - r + c, cy + r, cx - r, cy + r);
-  g.lineBetween(cx - r, cy + r, cx - r, cy + r - c);
+  const c = 10;
+  g.lineStyle(3.4, colorHex, 1);
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      g.lineBetween(cx + sx * r, cy + sy * (r - c), cx + sx * r, cy + sy * r);
+      g.lineBetween(cx + sx * (r - c), cy + sy * r, cx + sx * r, cy + sy * r);
+    }
+  }
 }
 
 function drawDashedLine(g, x1, y1, x2, y2, dashLen, gapLen, offset, width, colorHex, alpha) {
@@ -697,26 +546,20 @@ function drawDashedLine(g, x1, y1, x2, y2, dashLen, gapLen, offset, width, color
   if (total < 1) return;
   const ux = dx / total;
   const uy = dy / total;
-  const step = dashLen + gapLen;
   g.lineStyle(width, colorHex, alpha);
-  for (let d = -offset; d < total; d += step) {
-    const start = Math.max(0, d);
-    const end = Math.min(total, d + dashLen);
-    if (end > start) {
-      g.lineBetween(x1 + ux * start, y1 + uy * start, x1 + ux * end, y1 + uy * end);
-    }
+  for (let d = -offset; d < total; d += dashLen + gapLen) {
+    const s = Math.max(0, d);
+    const e = Math.min(total, d + dashLen);
+    if (e > s) g.lineBetween(x1 + ux * s, y1 + uy * s, x1 + ux * e, y1 + uy * e);
   }
 }
 
 function drawDashedCircle(g, cx, cy, radius, segments, rotOffset, width, colorHex, alpha) {
   g.lineStyle(width, colorHex, alpha);
-  const arcStep = (Math.PI * 2) / segments;
+  const step = (Math.PI * 2) / segments;
   for (let i = 0; i < segments; i += 2) {
-    const a0 = rotOffset + i * arcStep;
-    const a1 = a0 + arcStep * 0.9;
-    g.beginPath();
-    g.arc(cx, cy, radius, a0, a1, false);
-    g.strokePath();
+    const a0 = rotOffset + i * step;
+    g.beginPath().arc(cx, cy, radius, a0, a0 + step * 0.9, false).strokePath();
   }
 }
 
@@ -724,10 +567,10 @@ function clipRayToArena(ox, oy, angle) {
   const dx = Math.cos(angle);
   const dy = Math.sin(angle);
   let tMin = 1500;
-  if (dx > 0.0001) tMin = Math.min(tMin, (ARENA.right - 2 - ox) / dx);
-  else if (dx < -0.0001) tMin = Math.min(tMin, (ARENA.left + 2 - ox) / dx);
-  if (dy > 0.0001) tMin = Math.min(tMin, (ARENA.bottom - 2 - oy) / dy);
-  else if (dy < -0.0001) tMin = Math.min(tMin, (ARENA.top + 2 - oy) / dy);
+  if (dx > 1e-4) tMin = Math.min(tMin, (ARENA.right - 2 - ox) / dx);
+  else if (dx < -1e-4) tMin = Math.min(tMin, (ARENA.left + 2 - ox) / dx);
+  if (dy > 1e-4) tMin = Math.min(tMin, (ARENA.bottom - 2 - oy) / dy);
+  else if (dy < -1e-4) tMin = Math.min(tMin, (ARENA.top + 2 - oy) / dy);
   const dist = Math.max(0, tMin);
   return { x: ox + dx * dist, y: oy + dy * dist };
 }

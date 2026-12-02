@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/best-arcade-game-20261201-2000/rhardian/snapwire-arcade/rank.svg)](https://make.fun/bounty/best-arcade-game-20261201-2000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-arcade-game-20261201-2000)
 [![reward](https://make.fun/badge/best-arcade-game-20261201-2000/rhardian/snapwire-arcade/reward.svg)](https://make.fun/bounty/best-arcade-game-20261201-2000?utm_source=github&utm_medium=readme&utm_campaign=best-arcade-game-20261201-2000)
 
-SNAPWIRE is a single-screen kinetic arcade action game where you pin a brass arc-pylon, stretch an electrified tension wire across escalating enemy formations, graze crimson telegraphs for Overdrive, and snap the wire to detonate massive simultaneous multi-kill chains. Runs offline in desktop Chrome from static files with procedural Web Audio sound and zero external assets.
+SNAPWIRE is a single-screen kinetic arcade game built with Phaser 4.2.1 ES modules: pin a brass arc-pylon, stretch an electrified Snapwire across 10 escalating enemy archetypes and 3 clockwork bosses, graze crimson telegraphs for Overdrive, and release to detonate simultaneous ×12 risk-scoring chains across 4 arcade modes (`ARCADE 15-WAVE`, `OVERDRIVE RUSH`, `BOSS RUSH`, `DAILY SEED`). Runs 100% offline in desktop & mobile Chrome with procedural Web Audio synthesis and zero external assets.
 
 ## Run it
 
@@ -12,7 +12,7 @@ SNAPWIRE is a single-screen kinetic arcade action game where you pin a brass arc
 node serve.ts
 ```
 
-Then open `http://localhost:8080` in Chrome. Move with `WASD` or Arrow keys, hold Left-Click (or `Space`) to pin an Anchor and stretch your Snapwire, release (or Right-Click) to Snap, and press `R` for instant zero-delay restart.
+Then open `http://localhost:8080` in Chrome. Move with `WASD` or Arrow keys, hold Left-Click (or `Space`) to pin a Brass Pylon and stretch your Snapwire, release (or Right-Click) to Snap, press `1–4` on the title screen to select a mode, `P` to pause, `M` to mute, and `R` for 0 ms instant restart.
 
 ---
 
