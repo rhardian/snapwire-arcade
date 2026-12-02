@@ -1,0 +1,17 @@
+{
+  "name": "snapwire-arcade",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SNAPWIRE — Single-screen kinetic arcade game built with Phaser 4 and ES Modules.",
+  "scripts": {
+    "serve": "node serve.ts",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "pack": "node main.ts"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  }
+}
